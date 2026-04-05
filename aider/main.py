@@ -969,6 +969,25 @@ def main(argv=None, input=None, output=None, force_git_root=None, return_coder=F
     # Track auto-commits configuration
     analytics.event("auto_commits", enabled=bool(args.auto_commits))
 
+    # Vinegarion pipeline config
+    vinegarion_kwargs = {}
+    if args.edit_format in ("pipeline", "xp"):
+        from aider.vinegarion.config import PipelineConfig
+
+        # For pipeline/xp, the spec model is the main model (used for spec & review)
+        # and impl_model is the implementation model
+        spec_model_name = getattr(args, "spec_model", None) or str(main_model)
+        impl_model_name = getattr(args, "impl_model", None) or str(main_model)
+
+        vinegarion_kwargs["pipeline_config"] = PipelineConfig(
+            spec_model=spec_model_name,
+            impl_model=impl_model_name,
+            spec_temp=getattr(args, "spec_temp", 0.2),
+            impl_temp=getattr(args, "impl_temp", 0.5),
+            max_review_iterations=getattr(args, "max_review_iterations", 3),
+            interactive=(args.edit_format == "xp"),
+        )
+
     try:
         coder = Coder.create(
             main_model=main_model,
@@ -1004,6 +1023,7 @@ def main(argv=None, input=None, output=None, force_git_root=None, return_coder=F
             auto_copy_context=args.copy_paste,
             auto_accept_architect=args.auto_accept_architect,
             add_gitignore_files=args.add_gitignore_files,
+            **vinegarion_kwargs,
         )
     except UnknownEditFormat as err:
         io.tool_error(str(err))

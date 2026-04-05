@@ -1195,6 +1195,133 @@ class Commands:
         """Enter context mode to see surrounding code context. If no prompt provided, switches to context mode."""  # noqa
         return self._generic_chat_command(args, "context", placeholder=args.strip() or None)
 
+    def cmd_implement(self, args):
+        """[Vinegarion XP] Validate specs and switch to implementation phase."""
+        from aider.coders.base_coder import Coder
+        from aider.coders.spec_coder import SpecCoder
+
+        if not isinstance(self.coder, SpecCoder):
+            self.io.tool_error("Not in spec phase. Use --xp or --pipeline mode first.")
+            return
+
+        config = getattr(self.coder, "pipeline_config", None)
+        spec_content = config.current_spec_content if config else ""
+        if not spec_content:
+            spec_content = self.coder.partial_response_content or ""
+
+        if not spec_content.strip():
+            self.io.tool_error("No specs available. Generate specs first.")
+            return
+
+        from aider import models
+
+        impl_model_name = config.impl_model if config else ""
+        impl_model = models.Model(impl_model_name) if impl_model_name else self.coder.main_model
+
+        instruction = (
+            "Implement the following technical specification.\n"
+            "Follow it precisely — it defines what to build.\n\n"
+            f"{spec_content}"
+        )
+
+        extra = (args or "").strip()
+        if extra:
+            instruction += f"\n\nAdditional guidance: {extra}"
+
+        coder = Coder.create(
+            io=self.io,
+            from_coder=self.coder,
+            main_model=impl_model,
+            edit_format=impl_model.edit_format,
+            summarize_from_coder=False,
+        )
+        coder.cur_messages = []
+        coder.done_messages = []
+        coder.run(instruction)
+
+        self.io.tool_output(
+            "[Vinegarion XP] Implementation done. Type /review to start review."
+        )
+        raise SwitchCoder(
+            edit_format=self.coder.edit_format,
+            summarize_from_coder=False,
+            from_coder=coder,
+            show_announcements=False,
+        )
+
+    def cmd_review(self, args):
+        """[Vinegarion XP] Switch to review phase — blind review of code vs specs."""
+        from aider.coders.base_coder import Coder
+
+        config = getattr(self.coder, "pipeline_config", None)
+        spec_content = config.current_spec_content if config else ""
+
+        if not spec_content.strip():
+            self.io.tool_error("No specs available for review.")
+            return
+
+        # Get recent diffs
+        diffs = "(no diffs available)"
+        try:
+            if hasattr(self.coder, "repo") and self.coder.repo:
+                diffs = self.coder.repo.repo.git.diff("HEAD~1", "HEAD")
+        except Exception:
+            try:
+                if hasattr(self.coder, "repo") and self.coder.repo:
+                    diffs = self.coder.repo.repo.git.diff()
+            except Exception:
+                pass
+
+        review_prompt = (
+            "## Technical Specification\n\n"
+            f"{spec_content}\n\n"
+            "## Code Changes (diffs)\n\n"
+            f"```\n{diffs}\n```\n\n"
+            "Review the implementation against the specification. "
+            "End with a JSON verdict: pass, fail, or revise."
+        )
+
+        coder = Coder.create(
+            io=self.io,
+            from_coder=self.coder,
+            edit_format="review",
+            summarize_from_coder=False,
+        )
+        coder.cur_messages = []
+        coder.done_messages = []
+        coder.run(review_prompt)
+
+        self.io.tool_output(
+            "[Vinegarion XP] Review complete. Type /accept, /revise, or /restart."
+        )
+        raise SwitchCoder(
+            edit_format=self.coder.edit_format,
+            summarize_from_coder=False,
+            from_coder=coder,
+            show_announcements=False,
+        )
+
+    def cmd_accept(self, args):
+        """[Vinegarion XP] Accept the review and commit changes."""
+        self.io.tool_output("[Vinegarion XP] Changes accepted.")
+        return self.cmd_commit(args or "Vinegarion: implementation accepted after review")
+
+    def cmd_revise(self, args):
+        """[Vinegarion XP] Request revision — switch back to implementation with review feedback."""
+        self.io.tool_output(
+            "[Vinegarion XP] Switching back to implementation. "
+            "Provide feedback or type /implement to re-implement."
+        )
+        return self._generic_chat_command(
+            args or "The reviewer requested revisions. Please see the review above and fix the issues.",
+            self.coder.main_model.edit_format if hasattr(self.coder, "main_model") else "diff",
+        )
+
+    def cmd_restart(self, args):
+        """[Vinegarion XP] Restart from spec phase."""
+        self.io.tool_output("[Vinegarion XP] Restarting from spec phase.")
+        raise SwitchCoder(edit_format="xp")
+
     def cmd_ok(self, args):
         "Alias for `/code Ok, please go ahead and make those changes.` (any args are appended)"
         msg = "Ok, please go ahead and make those changes."

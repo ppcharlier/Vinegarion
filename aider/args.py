@@ -176,6 +176,50 @@ def get_parser(default_config_files, git_root):
         help="Use architect edit format for the main chat",
     )
     group.add_argument(
+        "--pipeline",
+        action="store_const",
+        dest="edit_format",
+        const="pipeline",
+        help="Use Vinegarion pipeline: Spec (API#2) → Implement (API#1) → Review (API#2) automatically",
+    )
+    group.add_argument(
+        "--xp",
+        action="store_const",
+        dest="edit_format",
+        const="xp",
+        help="Use Vinegarion XP mode: interactive pair programming with Spec/Implement/Review phases",
+    )
+    group.add_argument(
+        "--spec-model",
+        metavar="SPEC_MODEL",
+        default=None,
+        help="Model for spec generation and review (Vinegarion API#2)",
+    )
+    group.add_argument(
+        "--impl-model",
+        metavar="IMPL_MODEL",
+        default=None,
+        help="Model for code implementation (Vinegarion API#1)",
+    )
+    group.add_argument(
+        "--spec-temp",
+        type=float,
+        default=0.2,
+        help="Temperature for spec/review model (default: 0.2)",
+    )
+    group.add_argument(
+        "--impl-temp",
+        type=float,
+        default=0.5,
+        help="Temperature for implementation model (default: 0.5)",
+    )
+    group.add_argument(
+        "--max-review-iterations",
+        type=int,
+        default=3,
+        help="Max review-revise iterations in pipeline mode (default: 3)",
+    )
+    group.add_argument(
         "--auto-accept-architect",
         action=argparse.BooleanOptionalAction,
         default=True,
